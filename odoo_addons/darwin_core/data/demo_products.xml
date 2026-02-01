@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+  <record id="product_solar_panel_400w" model="product.product">
+    <field name="name">400W Solar Panel</field>
+    <field name="default_code">SOLAR-PANEL-400W</field>
+    <field name="list_price">299.99</field>
+  </record>
+
+  <record id="product_inverter_5kw" model="product.product">
+    <field name="name">5kW Inverter</field>
+    <field name="default_code">INVERTER-5KW</field>
+    <field name="list_price">1499.99</field>
+  </record>
+
+  <record id="product_battery_10kwh" model="product.product">
+    <field name="name">10kWh Battery Pack</field>
+    <field name="default_code">BATTERY-PACK-10KWH</field>
+    <field name="list_price">4999.99</field>
+  </record>
+</odoo>

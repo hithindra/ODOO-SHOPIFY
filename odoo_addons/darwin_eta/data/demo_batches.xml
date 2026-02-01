@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+  <record id="batch_panel_feb2026" model="darwin.batch">
+    <field name="name">BATCH-PANEL-2026-02</field>
+    <field name="product_id" eval="ref('product_solar_panel_400w')"/>
+    <field name="quantity">200</field>
+    <field name="expected_date">2026-02-20</field>
+    <field name="status">ON_SEA</field>
+    <field name="source_ref">PO-2026-INV-01</field>
+    <field name="region_visibility">EU,UK</field>
+  </record>
+</odoo>
