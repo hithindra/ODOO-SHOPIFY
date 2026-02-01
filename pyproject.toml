@@ -1,0 +1,10 @@
+[tool.ruff]
+extend-select = ["E", "F", "W", "C", "ANN", "RET", "PERF", "PTH", "DTZ", "T", "S"]
+# Ignore docstring rules and demo-print checks for this repo (demo scripts)
+ignore = [
+  "D",    # docstring style (pydocstyle)
+  "T201", # print found (allow prints in demo scripts)
+  "EXE001", # shebang not executable for scripts in repo environment
+  "DTZ005", # timezone suggestions for demo timestamps
+]
+line-length = 88

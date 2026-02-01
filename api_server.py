@@ -1,28 +1,27 @@
 #!/usr/bin/env python3
-"""
-Simple Flask API server for demoing Shopify → Agent → Odoo flow.
+"""Simple Flask API server for demoing Shopify → Agent → Odoo flow.
 Endpoints:
 - GET /                : health check
 - POST /setup-demo     : seed demo data into the orchestrator
-- POST /webhooks/shopify : accept Shopify webhook JSON and run E2E flow
+- POST /webhooks/shopify : accept Shopify webhook JSON and run E2E flow.
 
 This server uses the existing `E2EOrchestrator` from the repo and the
 Shopify/Odoo helper modules already present in the workspace.
 """
 
-from datetime import datetime
-from flask import Flask, request, jsonify
+import base64
+import hashlib
+import hmac
 import logging
 import os
-import hmac
-import hashlib
-import base64
-from typing import Any, Dict, cast
 import time
+from datetime import datetime
+from typing import Any, cast, Union
 
-from scripts.webhook_store import WebhookStore
+from flask import Flask, jsonify, request, Response
 
 from e2e_orchestrator import E2EOrchestrator
+from scripts.webhook_store import WebhookStore
 from shopify_integration import ShopifyWebhookPayload
 
 app = Flask(__name__)
@@ -30,30 +29,30 @@ logging.basicConfig(level=logging.INFO)
 
 # Initialize orchestrator once (keeps in-memory demo data)
 orchestrator = E2EOrchestrator()
-store = WebhookStore(db_path=os.getenv('WEBHOOK_DB', 'webhooks.db'))
+store = WebhookStore(db_path=os.getenv("WEBHOOK_DB", "webhooks.db"))
 
 
 @app.route("/admin/webhooks", methods=["GET"])
-def admin_webhooks():
+def admin_webhooks() -> Union[Response, tuple[Response, int]]:
     """Return list of processed webhook ids (in-memory demo only)."""
     handler = orchestrator.shopify_handler
     # Merge in persisted webhooks
     persisted = store.list_webhooks()
     # processable types for JSON
-    processed = list(map(str, getattr(handler, 'processed_webhooks', [])))
+    processed = list(map(str, getattr(handler, "processed_webhooks", [])))
     return jsonify({"processed_webhooks": processed, "persisted": persisted})
 
 @app.route("/", methods=["GET"])
-def health():
+def health() -> Union[Response, tuple[Response, int]]:
     return jsonify({"status": "ok", "service": "erp-demo-api"})
 
 @app.route("/setup-demo", methods=["POST"])
-def setup_demo():
+def setup_demo() -> Union[Response, tuple[Response, int]]:
     orchestrator.setup_demo_data()
     return jsonify({"status": "ok", "message": "Demo data loaded"})
 
 @app.route("/webhooks/shopify", methods=["POST"])
-def handle_shopify_webhook():
+def handle_shopify_webhook() -> Union[Response, tuple[Response, int]]:
     # Raw body for optional HMAC verification
     raw_body = request.get_data()
 
@@ -62,12 +61,20 @@ def handle_shopify_webhook():
     if secret:
         sig_header = request.headers.get("X-Shopify-Hmac-Sha256")
         if not sig_header:
-            return jsonify({"status": "error", "message": "Missing HMAC header"}), 403
+            return (
+                jsonify({"status": "error", "message": "Missing HMAC header"}),
+                403,
+            )
 
-        computed_hmac = base64.b64encode(hmac.new(secret.encode('utf-8'), raw_body, hashlib.sha256).digest()).decode()
+        # compute HMAC in smaller steps to keep lines short
+        mac = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256)
+        computed_hmac = base64.b64encode(mac.digest()).decode()
         # Use hmac.compare_digest for timing-safe comparison
         if not hmac.compare_digest(computed_hmac, sig_header):
-            return jsonify({"status": "error", "message": "Invalid HMAC signature"}), 403
+            return (
+                jsonify({"status": "error", "message": "Invalid HMAC signature"}),
+                403,
+            )
 
     try:
         payload = request.get_json(force=True)
@@ -78,96 +85,157 @@ def handle_shopify_webhook():
     webhook = ShopifyWebhookPayload(
         event_type=payload.get("event_type", "orders/paid"),
         payload=payload.get("payload", payload),
-        received_at=datetime.now()
+        received_at=datetime.now(),
     )
 
     result = orchestrator.process_shopify_webhook_to_odoo(webhook)
     return jsonify(result)
 
 
-@app.route('/api/pricing', methods=['GET'])
-def api_pricing():
+@app.route("/api/pricing", methods=["GET"])
+def api_pricing() -> Union[Response, tuple[Response, int]]:
     """Return pricing for sku/customer/qty using the agent pricing service."""
-    sku = request.args.get('sku')
-    customer_id = request.args.get('customer_id')
-    qty = int(request.args.get('qty', '1'))
+    sku = request.args.get("sku")
+    customer_id = request.args.get("customer_id")
+    qty = int(request.args.get("qty", "1"))
 
     if not sku or not customer_id:
-        return jsonify({'error': 'sku and customer_id required'}), 400
+        return jsonify({"error": "sku and customer_id required"}), 400
 
     # API key auth for API endpoints
-    api_key = os.getenv('API_KEY')
+    api_key = os.getenv("API_KEY")
     if api_key:
-        req_key = request.headers.get('X-API-Key')
+        req_key = request.headers.get("X-API-Key")
         if not req_key or req_key != api_key:
-            return jsonify({'error': 'unauthorized'}), 401
+            return jsonify({"error": "unauthorized"}), 401
 
     price = orchestrator.erp_agent.pricing.get_price(sku, customer_id, qty)
     if price is None:
-        return jsonify({'sku': sku, 'customer_id': customer_id, 'unit_price': None, 'total_price': None}), 200
+        return (
+            jsonify(
+                {
+                    "sku": sku,
+                    "customer_id": customer_id,
+                    "unit_price": None,
+                    "total_price": None,
+                }
+            ),
+            200,
+        )
 
     unit = price / qty if qty else None
-    return jsonify({'sku': sku, 'customer_id': customer_id, 'unit_price': unit, 'total_price': price, 'currency': 'EUR'})
+    return jsonify(
+        {
+            "sku": sku,
+            "customer_id": customer_id,
+            "unit_price": unit,
+            "total_price": price,
+            "currency": "EUR",
+        }
+    )
 
 
-@app.route('/api/availability', methods=['GET'])
-def api_availability():
+@app.route("/api/availability", methods=["GET"])
+def api_availability() -> Union[Response, tuple[Response, int]]:  # noqa: C901
     """Return availability + future batches for a SKU and region."""
-    sku = request.args.get('sku')
-    region = request.args.get('region', 'EU')
+    sku = request.args.get("sku")
+    region = request.args.get("region", "EU")
 
     if not sku:
-        return jsonify({'error': 'sku required'}), 400
+        return jsonify({"error": "sku required"}), 400
 
     # API key auth
-    api_key = os.getenv('API_KEY')
+    api_key = os.getenv("API_KEY")
     if api_key:
-        req_key = request.headers.get('X-API-Key')
+        req_key = request.headers.get("X-API-Key")
         if not req_key or req_key != api_key:
-            return jsonify({'error': 'unauthorized'}), 401
+            return jsonify({"error": "unauthorized"}), 401
 
     # simple TTL cache — keep availability for 15s using app.config
     cache_key = f"avail:{sku}:{region}"
-    # ensure cache object exists on app.config
-    existing = app.config.get('CACHE')
-    if existing is None:
-        app.config['CACHE'] = {}
-        existing = app.config['CACHE']
-    cache = cast(Dict[str, Any], existing)
+    # Use a typed reference to app.config so the editor knows it's a mapping
+    config: dict[str, Any] = cast(dict[str, Any], app.config)
+    cache_obj = config.get("CACHE")
+    if cache_obj is None or not isinstance(cache_obj, dict):
+        # initialize an empty cache dict
+        config["CACHE"] = {}
+        cache_obj = config["CACHE"]
+
+    cache: dict[str, Any] = cast(dict[str, Any], cache_obj)
     entry = cache.get(cache_key)
-    if entry and entry.get('expires_at', 0) > time.time():
-        return jsonify(entry['value'])
+    if entry and entry.get("expires_at", 0) > time.time():
+        return jsonify(entry["value"])
 
     product = orchestrator.erp_agent.inventory.get_product(sku)
     if not product:
-        return jsonify({'sku': sku, 'in_stock': False, 'quantity_available': 0, 'future_batches': []}), 200
+        return (
+            jsonify(
+                {
+                    "sku": sku,
+                    "in_stock": False,
+                    "quantity_available": 0,
+                    "future_batches": [],
+                }
+            ),
+            200,
+        )
 
     batches = orchestrator.erp_agent.inventory.get_future_batches(sku) or []
     # Filter batches by region_visibility if present
-    from typing import List
-    visible: List[Dict[str, Any]] = []
+    visible: list[dict[str, Any]] = []
     for b in batches:
-        try:
-            if not getattr(b, 'region_visibility', None) or region in getattr(b, 'region_visibility', []):
-                visible.append({'expected_date': b.expected_date.isoformat(), 'quantity': b.quantity, 'status': b.status.value})
-        except Exception:
-            # defensive: skip malformed batch entries
+        region_vis = getattr(b, "region_visibility", None)
+        if region_vis is None:
+            matches = True
+        elif isinstance(region_vis, (list, tuple, set)):
+            matches = region in region_vis
+        elif isinstance(region_vis, str):
+            matches = region in region_vis
+        else:
+            logging.debug(
+                "Skipping malformed batch entry (region_visibility): %r",
+                region_vis,
+            )
             continue
 
-    result: Dict[str, Any] = {'sku': sku, 'in_stock': getattr(product, 'available', 0) > 0, 'quantity_available': getattr(product, 'available', 0), 'future_batches': visible}
-    cache[cache_key] = {'value': result, 'expires_at': time.time() + 15}
+        if matches:
+            visible.append(
+                {
+                    "expected_date": b.expected_date.isoformat(),
+                    "quantity": b.quantity,
+                    "status": b.status.value,
+                }
+            )
+
+    result: dict[str, Any] = {
+        "sku": sku,
+        "in_stock": getattr(product, "available", 0) > 0,
+        "quantity_available": getattr(product, "available", 0),
+        "future_batches": visible,
+    }
+    cache[cache_key] = {"value": result, "expires_at": time.time() + 15}
     return jsonify(result)
 
 
-@app.route('/api/orders/ack', methods=['POST'])
-def api_orders_ack():
-    """Stub endpoint to accept order acknowledgements from Odoo to push to Shopify (simulated)."""
+@app.route("/api/orders/ack", methods=["POST"])
+def api_orders_ack() -> Union[Response, tuple[Response, int]]:
+    """
+    Stub endpoint to accept order acknowledgements from Odoo to push to
+    Shopify (simulated).
+    """
     data = request.get_json(force=True)
     # In production: translate and send to Shopify Admin API
-    logging.info('Order ack received: %s', data)
+    logging.info("Order ack received: %s", data)
     # persist ack as webhook-like event for auditing
-    store.save_webhook(event_type='order_ack', event_id=data.get('order_id', str(time.time())), payload=data)
-    return jsonify({'status': 'queued', 'detail': 'acknowledgement received (simulated)'}), 202
+    store.save_webhook(
+        event_type="order_ack",
+        event_id=data.get("order_id", str(time.time())),
+        payload=data,
+    )
+    return (
+        jsonify({"status": "queued", "detail": "acknowledgement received (simulated)"}),
+        202,
+    )
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "5001"))

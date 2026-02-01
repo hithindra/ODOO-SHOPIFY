@@ -1,2 +1,2 @@
 # Controller-based module for Shopify sync (scaffold)
-from . import controllers
+from . import controllers as controllers
