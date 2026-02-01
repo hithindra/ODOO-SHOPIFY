@@ -1,4 +1,4 @@
-{
+manifest = {
     'name': 'Darwin Core',
     'version': '0.1.0',
     'summary': 'Core utilities and company mappings for Darwin Energy',
@@ -11,3 +11,6 @@
     'installable': True,
     'application': False,
 }
+
+# Expose manifest variable for clarity to linters and tools
+__manifest__ = manifest

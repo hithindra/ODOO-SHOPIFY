@@ -17,7 +17,7 @@ import os
 import hmac
 import hashlib
 import base64
-from functools import wraps
+from typing import Any, Dict, cast
 import time
 
 from scripts.webhook_store import WebhookStore
@@ -39,7 +39,9 @@ def admin_webhooks():
     handler = orchestrator.shopify_handler
     # Merge in persisted webhooks
     persisted = store.list_webhooks()
-    return jsonify({"processed_webhooks": list(handler.processed_webhooks), "persisted": persisted})
+    # processable types for JSON
+    processed = list(map(str, getattr(handler, 'processed_webhooks', [])))
+    return jsonify({"processed_webhooks": processed, "persisted": persisted})
 
 @app.route("/", methods=["GET"])
 def health():
@@ -124,12 +126,11 @@ def api_availability():
         if not req_key or req_key != api_key:
             return jsonify({'error': 'unauthorized'}), 401
 
-    # simple TTL cache — keep availability for 15s
+    # simple TTL cache — keep availability for 15s using app.config
     cache_key = f"avail:{sku}:{region}"
-    if not hasattr(app, '_cache'):
-        app._cache = {}
-    entry = app._cache.get(cache_key)
-    if entry and entry['expires_at'] > time.time():
+    cache: Dict[str, Any] = cast(Dict[str, Any], app.config.setdefault('CACHE', {}))
+    entry = cache.get(cache_key)
+    if entry and entry.get('expires_at', 0) > time.time():
         return jsonify(entry['value'])
 
     product = orchestrator.erp_agent.inventory.get_product(sku)
@@ -144,7 +145,7 @@ def api_availability():
             visible.append({'expected_date': b.expected_date.isoformat(), 'quantity': b.quantity, 'status': b.status.value})
 
     result = {'sku': sku, 'in_stock': product.available > 0, 'quantity_available': product.available, 'future_batches': visible}
-    app._cache[cache_key] = {'value': result, 'expires_at': time.time() + 15}
+    cache[cache_key] = {'value': result, 'expires_at': time.time() + 15}
     return jsonify(result)
 
 

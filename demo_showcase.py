@@ -15,11 +15,13 @@ Run:
 """
 
 from datetime import datetime
+from typing import List, Dict, Any
+
 from e2e_orchestrator import E2EOrchestrator
 from shopify_integration import ShopifyWebhookPayload
 
 
-def print_header(title):
+def print_header(title: str) -> None:
     print('\n' + '=' * 80)
     print(title)
     print('=' * 80 + '\n')
@@ -52,8 +54,10 @@ def main():
 
     # Tiered pricing demonstration
     print_header('Tiered pricing demo')
-    # Price for VIP
-    orchestrator.erp_agent.pricing.set_tier('SHOPIFY-CUST-7001112223334', orchestrator.erp_agent.pricing.tier_pricing.get('SHOPIFY-CUST-7001112223334'))
+    # Price for VIP (only set tier if mapping exists)
+    tier = orchestrator.erp_agent.pricing.tier_pricing.get('SHOPIFY-CUST-7001112223334')
+    if tier is not None:
+        orchestrator.erp_agent.pricing.set_tier('SHOPIFY-CUST-7001112223334', tier)
     price_vip = orchestrator.erp_agent.pricing.get_price('SOLAR-PANEL-400W', 'SHOPIFY-CUST-7001112223334', 10)
     price_std = orchestrator.erp_agent.pricing.get_price('SOLAR-PANEL-400W', 'SHOPIFY-CUST-0000', 10)
     print(f'VIP price (10 units): {price_vip}')
@@ -109,13 +113,13 @@ def main():
 
     # B2C lead intake and installer routing (simple demo)
     print_header('B2C lead intake & installer routing')
-    installers = [
+    installers: List[Dict[str, Any]] = [
         {'id': 101, 'regions': ['NL', 'BE'], 'name': 'Installer NL-EU'},
         {'id': 102, 'regions': ['UK'], 'name': 'Installer UK'},
         {'id': 103, 'regions': ['IN'], 'name': 'Installer India'}
     ]
 
-    def route_lead(country_code):
+    def route_lead(country_code: str) -> Dict[str, Any]:
         for ins in installers:
             if country_code in ins['regions']:
                 return ins
@@ -135,9 +139,10 @@ def main():
     print_header('Formatted availability payload for Shopify (sample)')
     p = orchestrator.erp_agent.inventory.get_product('SOLAR-PANEL-400W')
     batches = orchestrator.erp_agent.inventory.get_future_batches('SOLAR-PANEL-400W')
+    on_hand = p.on_hand if p is not None else 0
     availability = orchestrator.shopify_sync.format_availability_for_shopify(
         sku='SOLAR-PANEL-400W',
-        on_hand=p.on_hand,
+        on_hand=on_hand,
         batches=[{'expected_date': b.expected_date.isoformat(), 'quantity': b.quantity, 'status': b.status.value} for b in batches]
     )
     print(availability)

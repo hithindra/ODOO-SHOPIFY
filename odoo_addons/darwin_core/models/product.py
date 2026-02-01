@@ -1,5 +1,5 @@
 # Minimal Odoo model placeholders for darwin_core
-from odoo import models, fields
+from odoo import models, fields  # type: ignore
 
 
 class DarwinProductExtension(models.Model):
