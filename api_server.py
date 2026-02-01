@@ -128,7 +128,12 @@ def api_availability():
 
     # simple TTL cache — keep availability for 15s using app.config
     cache_key = f"avail:{sku}:{region}"
-    cache: Dict[str, Any] = cast(Dict[str, Any], app.config.setdefault('CACHE', {}))
+    # ensure cache object exists on app.config
+    existing = app.config.get('CACHE')
+    if existing is None:
+        app.config['CACHE'] = {}
+        existing = app.config['CACHE']
+    cache = cast(Dict[str, Any], existing)
     entry = cache.get(cache_key)
     if entry and entry.get('expires_at', 0) > time.time():
         return jsonify(entry['value'])
@@ -137,14 +142,19 @@ def api_availability():
     if not product:
         return jsonify({'sku': sku, 'in_stock': False, 'quantity_available': 0, 'future_batches': []}), 200
 
-    batches = orchestrator.erp_agent.inventory.get_future_batches(sku)
+    batches = orchestrator.erp_agent.inventory.get_future_batches(sku) or []
     # Filter batches by region_visibility if present
-    visible = []
+    from typing import List
+    visible: List[Dict[str, Any]] = []
     for b in batches:
-        if not b.region_visibility or region in b.region_visibility:
-            visible.append({'expected_date': b.expected_date.isoformat(), 'quantity': b.quantity, 'status': b.status.value})
+        try:
+            if not getattr(b, 'region_visibility', None) or region in getattr(b, 'region_visibility', []):
+                visible.append({'expected_date': b.expected_date.isoformat(), 'quantity': b.quantity, 'status': b.status.value})
+        except Exception:
+            # defensive: skip malformed batch entries
+            continue
 
-    result = {'sku': sku, 'in_stock': product.available > 0, 'quantity_available': product.available, 'future_batches': visible}
+    result: Dict[str, Any] = {'sku': sku, 'in_stock': getattr(product, 'available', 0) > 0, 'quantity_available': getattr(product, 'available', 0), 'future_batches': visible}
     cache[cache_key] = {'value': result, 'expires_at': time.time() + 15}
     return jsonify(result)
 
