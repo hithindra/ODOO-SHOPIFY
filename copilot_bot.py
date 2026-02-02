@@ -10,7 +10,7 @@ import os
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Dict, List, Any, Tuple, cast as _cast
 
 # Document path
 DOC_PATH = "/Users/hithindra/Downloads/Odoo _ Task description for Odoo Developer 01 feb 2026  (1).docx"
@@ -19,17 +19,12 @@ DOC_PATH = "/Users/hithindra/Downloads/Odoo _ Task description for Odoo Develope
 PROJECT_ROOT = Path(__file__).parent
 
 
+
 class CopilotBot:
-    """Intelligent copilot bot for Odoo + Shopify integration context"""
-    
-    instructions: str
-    project_context: dict[str, Any]
-    phases: dict[str, str]
-    
-    def __init__(self) -> None:
-        self.instructions = self._load_instructions()
-        self.project_context = self._load_project_context()
-        self.phases = self._parse_phases()
+    def __init__(self):
+        self.instructions: str = self._load_instructions()
+        self.project_context: Dict[str, Any] = self._load_project_context()
+        self.phases: Dict[str, str] = self._parse_phases()
 
     def _load_instructions(self) -> str:
         """Dynamically load instructions from the Word document."""
@@ -47,16 +42,11 @@ class CopilotBot:
             print(f"Warning: Could not load instructions: {e}")
             return ""
 
-    def _load_project_context(self) -> dict[str, Any]:
+    def _load_project_context(self) -> Dict[str, Any]:
         """Load project structure and current state."""
-        files_list: list[dict[str, Any]] = []
-        for item in ["odoo_integration.py", "shopify_integration.py", "api_server.py", "requirements.txt"]:
-            path = PROJECT_ROOT / item
-            files_list.append({"name": item, "exists": path.exists()})
-        
-        context: dict[str, Any] = {
+        context: Dict[str, Any] = {
             "root": str(PROJECT_ROOT),
-            "files": files_list,
+            "files": [],
             "integrations": {
                 "odoo": os.path.exists(PROJECT_ROOT / "odoo_integration.py"),
                 "shopify": os.path.exists(PROJECT_ROOT / "shopify_integration.py"),
@@ -64,15 +54,21 @@ class CopilotBot:
                 "day_agent": os.path.exists(PROJECT_ROOT / "day_agent.py"),
             },
         }
+        # Build a typed file list then attach to context (helps type checkers)
+        files_list: List[Dict[str, Any]] = []
+        for item in ["odoo_integration.py", "shopify_integration.py", "api_server.py", "requirements.txt"]:
+            path = PROJECT_ROOT / item
+            files_list.append({"name": item, "exists": path.exists()})
+        context["files"] = files_list
         return context
 
-    def _parse_phases(self) -> dict[str, str]:
+    def _parse_phases(self) -> Dict[str, str]:
         """Extract phases from instructions."""
-        phases: dict[str, str] = {}
+        phases: Dict[str, str] = {}
         phase_pattern = r"Phase (\d+) — ([^\n(]+)"
         for match in re.finditer(phase_pattern, self.instructions):
-            phase_num: str = match.group(1)
-            phase_title: str = match.group(2).strip()
+            phase_num = match.group(1)
+            phase_title = match.group(2).strip()
             phases[f"Phase {phase_num}"] = phase_title
         return phases
 
@@ -93,10 +89,10 @@ Multi-phase Odoo + Shopify integration for solar/energy products:
 13 PHASES total, spanning product master → go-live.
         """
 
-    def get_relevant_phase(self, query: str) -> list[str]:
+    def get_relevant_phase(self, query: str) -> List[str]:
         """Find the most relevant phase(s) for a user query."""
-        query_lower: str = query.lower()
-        keywords: dict[str, list[str]] = {
+        query_lower = query.lower()
+        keywords = {
             "phase 1": ["product", "master", "attribute", "taxonomy"],
             "phase 2": ["datasheet", "certification", "repository", "supplier"],
             "phase 3": ["filter", "faceted", "export"],
@@ -112,7 +108,7 @@ Multi-phase Odoo + Shopify integration for solar/energy products:
             "phase 13": ["testing", "migration", "uap", "go-live"],
         }
 
-        matches: list[str] = []
+        matches: List[str] = []
         for phase, keywords_list in keywords.items():
             if any(kw in query_lower for kw in keywords_list):
                 matches.append(phase)
@@ -126,37 +122,37 @@ Multi-phase Odoo + Shopify integration for solar/energy products:
             return match.group(0)[:1000]  # First 1000 chars
         return f"Phase details not found for {phase_key}"
 
-    def check_deliverables(self, phase_key: str) -> list[str]:
+    def check_deliverables(self, phase_key: str) -> List[str]:
         """List deliverables for a phase."""
-        phase_text: str = self.get_phase_details(phase_key)
+        phase_text = self.get_phase_details(phase_key)
         deliverables_match = re.search(r"Deliverables(.+?)(?=Milestone|\Z)", phase_text, re.DOTALL)
         if deliverables_match:
-            items: list[str] = re.findall(r"([A-Z][^•\n]+)", deliverables_match.group(1))
+            items = re.findall(r"([A-Z][^•\n]+)", deliverables_match.group(1))
             return items
         return []
 
-    def get_milestones(self) -> list[tuple[str, str]]:
+    def get_milestones(self) -> List[Tuple[str, str]]:
         """Extract all milestones."""
-        milestones: list[tuple[Any, ...]] = re.findall(r"Milestone (M\d+)(.+?)(?=Phase |\Z)", self.instructions, re.DOTALL)
-        return [(m[0], m[1]) for m in milestones]
+        milestones = re.findall(r"Milestone (M\d+)(.+?)(?=Phase |\Z)", self.instructions, re.DOTALL)
+        return milestones
 
     def suggest_next_step(self, current_phase_num: int) -> str:
         """Suggest what to work on next."""
         if current_phase_num < 13:
-            next_phase: str = f"Phase {current_phase_num + 1}"
+            next_phase = f"Phase {current_phase_num + 1}"
             if next_phase in self.phases:
                 return f"→ Next: {next_phase} — {self.phases[next_phase]}"
         return "→ Final phase (Phase 13): Testing, documentation, UAT, go-live"
 
     def answer_query(self, user_query: str) -> str:
         """Answer a user question with project context."""
-        response: list[str] = []
+        response: List[str] = []
         response.append(f"🤖 Copilot Bot responding at {datetime.now().isoformat()}")
         response.append(f"📋 Instructions loaded from: {DOC_PATH}")
         response.append("")
 
         # Identify relevant phases
-        relevant_phases: list[str] = self.get_relevant_phase(user_query)
+        relevant_phases = self.get_relevant_phase(user_query)
         response.append(f"📍 Relevant phases for '{user_query}':")
         for phase in relevant_phases[:3]:
             response.append(f"   - {phase}: {self.phases.get(phase, 'Unknown')}")
@@ -165,16 +161,20 @@ Multi-phase Odoo + Shopify integration for solar/energy products:
 
         # Get context from project
         response.append("📁 Project Context:")
-        response.append(f"   Root: {self.project_context['root']}")
-        response.append(f"   Odoo integration: {'✓' if self.project_context['integrations']['odoo'] else '✗'}")
-        response.append(f"   Shopify integration: {'✓' if self.project_context['integrations']['shopify'] else '✗'}")
+        response.append(f"   Root: {_cast(str, self.project_context.get('root', ''))}")
+        response.append(
+            f"   Odoo integration: {'✓' if _cast(bool, self.project_context.get('integrations', {}).get('odoo')) else '✗'}"
+        )
+        response.append(
+            f"   Shopify integration: {'✓' if _cast(bool, self.project_context.get('integrations', {}).get('shopify')) else '✗'}"
+        )
 
         response.append("")
 
         # Check deliverables
         if relevant_phases:
             response.append(f"✅ Deliverables for {relevant_phases[0]}:")
-            deliverables: list[str] = self.check_deliverables(relevant_phases[0])
+            deliverables = self.check_deliverables(relevant_phases[0])
             for item in deliverables[:5]:
                 response.append(f"   • {item.strip()}")
 
@@ -188,24 +188,24 @@ Multi-phase Odoo + Shopify integration for solar/energy products:
         print("\n📋 ALL 13 PROJECT PHASES:")
         print("=" * 70)
         for i in range(1, 14):
-            phase_key: str = f"Phase {i}"
+            phase_key = f"Phase {i}"
             if phase_key in self.phases:
                 print(f"{phase_key} → {self.phases[phase_key]}")
         print("=" * 70)
 
     def generate_checklist(self, phase_num: int) -> str:
         """Generate a checklist for a phase."""
-        phase_key: str = f"Phase {phase_num}"
+        phase_key = f"Phase {phase_num}"
         if phase_key not in self.phases:
             return f"Phase {phase_num} not found"
 
-        response: list[str] = [f"\n✓ CHECKLIST FOR {phase_key}", "=" * 50]
+        response = [f"\n✓ CHECKLIST FOR {phase_key}", "=" * 50]
 
         # Get steps
-        phase_text: str = self.get_phase_details(phase_key)
+        phase_text = self.get_phase_details(phase_key)
         steps_match = re.search(r"Steps(.+?)(?=Deliverables)", phase_text, re.DOTALL)
         if steps_match:
-            steps: list[str] = re.findall(r"([A-Z][^.\n]+\.)", steps_match.group(1))
+            steps = re.findall(r"([A-Z][^.\n]+\.)", steps_match.group(1))
             for idx, step in enumerate(steps[:8], 1):
                 response.append(f"  [ ] {idx}. {step.strip()}")
 
@@ -213,18 +213,18 @@ Multi-phase Odoo + Shopify integration for solar/energy products:
         return "\n".join(response)
 
 
-def main() -> None:
+def main():
     import sys
 
-    bot: CopilotBot = CopilotBot()
+    bot = CopilotBot()
 
     if len(sys.argv) < 2:
         print(bot.get_project_purpose())
         bot.print_all_phases()
         return
 
-    command: str = sys.argv[1].lower()
-    query: str = " ".join(sys.argv[2:]) if len(sys.argv) > 2 else ""
+    command = sys.argv[1].lower()
+    query = " ".join(sys.argv[2:]) if len(sys.argv) > 2 else ""
 
     if command == "help":
         print(bot.get_project_purpose())
@@ -246,8 +246,8 @@ def main() -> None:
 
     elif command == "phase" and query:
         try:
-            phase_num: int = int(query.split()[0])
-            phase_key: str = f"Phase {phase_num}"
+            phase_num = int(query.split()[0])
+            phase_key = f"Phase {phase_num}"
             print(f"\n📖 {phase_key}:\n")
             print(bot.get_phase_details(phase_key)[:800])
         except (ValueError, IndexError):
@@ -255,7 +255,7 @@ def main() -> None:
 
     elif command == "checklist" and query:
         try:
-            phase_num: int = int(query.split()[0])
+            phase_num = int(query.split()[0])
             print(bot.generate_checklist(phase_num))
         except ValueError:
             print("Usage: checklist <number 1-13>")

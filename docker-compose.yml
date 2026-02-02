@@ -1,0 +1,10 @@
+version: '3.8'
+services:
+  erp-demo:
+    build: .
+    ports:
+      - "5000:5000"
+    environment:
+      - SHOPIFY_SECRET=${SHOPIFY_SECRET}
+    volumes:
+      - .:/app
