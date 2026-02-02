@@ -23,6 +23,115 @@ from flask import Flask, jsonify, request, Response
 from e2e_orchestrator import E2EOrchestrator
 from scripts.webhook_store import WebhookStore
 from shopify_integration import ShopifyWebhookPayload
+from typing import Any as _Any, cast as _cast
+try:
+    import tasks as worker_tasks  # type: ignore
+except Exception:  # pragma: no cover - optional dependency in dev
+    worker_tasks = None  # type: ignore
+
+
+def validate_shopify_payload(
+    body: object,
+) -> tuple[
+    bool, str, str, dict[str, object] | None
+]:
+    """Lightweight validation of incoming webhook.
+
+    Returns (ok, reason, event_type, inner_payload).
+    """
+    if not isinstance(body, dict):
+        return False, "payload must be a JSON object", "", None
+    body_dict = _cast(dict[str, _Any], body)
+    if "event_type" not in body_dict:
+        return False, "missing event_type", "", None
+    if "payload" not in body_dict:
+        return False, "missing payload", "", None
+
+    event_type = str(body_dict.get("event_type", ""))
+    inner_raw = body_dict.get("payload")
+    if not isinstance(inner_raw, dict):
+        return False, "payload must contain an object 'payload'", "", None
+    inner = _cast(dict[str, _Any], inner_raw)
+    if "id" not in inner:
+        return False, "inner payload missing 'id'", "", None
+    line_items = inner.get("line_items")
+    if not isinstance(line_items, list):
+        return False, "inner payload missing 'line_items' list", "", None
+
+    return True, "ok", event_type, _cast(dict[str, object], inner)
+
+
+def process_webhook_payload(
+    event_type: str,
+    inner_payload: dict[str, object],
+) -> tuple[dict[str, object], int]:
+    """Persist, process and handle failures for a validated webhook payload.
+
+    Returns a (jsonable, status_code) tuple suitable for `jsonify`.
+    """
+    event_id = str(inner_payload.get("id"))
+
+    try:
+        if store.webhook_exists(event_type, event_id):
+            return (
+                {
+                    "status": "duplicate",
+                    "webhook_id": f"{event_type}-{event_id}",
+                    "message": "Already processed",
+                },
+                200,
+            )
+
+        store.save_webhook(
+            event_type=event_type, event_id=event_id, payload=inner_payload
+        )
+    except Exception:
+        logging.exception("Failed to persist incoming webhook; continuing processing")
+
+    # If a Celery broker is configured and the tasks module is importable,
+    # enqueue processing and return early with 202.
+    use_celery = bool(os.getenv("CELERY_BROKER_URL") or os.getenv("USE_CELERY"))
+    if worker_tasks and use_celery:
+        try:
+            worker_tasks.process_shopify_webhook.delay(event_type, inner_payload)  # type: ignore[arg-type]
+            return (
+                {"status": "queued", "message": "Processing enqueued"},
+                202,
+            )
+        except Exception:
+            logging.exception("Failed to enqueue webhook processing; falling back to sync path")
+
+    # Fallback: synchronous processing (existing behavior)
+    webhook = ShopifyWebhookPayload(
+        event_type=event_type,
+        payload=inner_payload,
+        received_at=datetime.now(),
+    )
+
+    try:
+        result = orchestrator.process_shopify_webhook_to_odoo(webhook)
+        return (result, 200)
+    except Exception as exc:
+        logging.exception("Processing webhook failed, saving to DLQ: %s", exc)
+        try:
+            store.save_failed_webhook(
+                event_type=event_type,
+                event_id=event_id,
+                payload=inner_payload,
+                reason=str(exc),
+            )
+        except Exception:
+            logging.exception("Failed to save failed webhook to DLQ")
+
+        return (
+            {
+                "status": "queued",
+                "message": (
+                    "Processing failed; webhook saved for retry"
+                ),
+            },
+            202,
+        )
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -77,19 +186,22 @@ def handle_shopify_webhook() -> Union[Response, tuple[Response, int]]:
             )
 
     try:
-        payload = request.get_json(force=True)
+        payload_raw = request.get_json(force=True)
     except Exception:
         return jsonify({"status": "error", "message": "Invalid JSON payload"}), 400
 
-    # Build ShopifyWebhookPayload - set received_at to now
-    webhook = ShopifyWebhookPayload(
-        event_type=payload.get("event_type", "orders/paid"),
-        payload=payload.get("payload", payload),
-        received_at=datetime.now(),
-    )
+    # Validate and process
+    ok, reason, event_type, inner_payload = validate_shopify_payload(payload_raw)
+    if not ok or inner_payload is None:
+        return (
+            jsonify(
+                {"status": "error", "message": f"Invalid webhook: {reason}"}
+            ),
+            400,
+        )
 
-    result = orchestrator.process_shopify_webhook_to_odoo(webhook)
-    return jsonify(result)
+    response_json, status = process_webhook_payload(event_type, inner_payload)
+    return jsonify(response_json), status
 
 
 @app.route("/api/pricing", methods=["GET"])

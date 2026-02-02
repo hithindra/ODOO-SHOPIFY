@@ -1,40 +1,27 @@
-# Core Dependencies
+# Core Dependencies for Odoo + Shopify Integration Demo
+
+# HTTP and Requests
 requests>=2.31.0
+
+# Date/Time utilities
 python-dateutil>=2.8.2
+
+# Web framework (for API endpoints)
 Flask>=3.0.0
 
-# Odoo XML-RPC (Production)
-# Uncomment when connecting to real Odoo instance
-# xmlrpc>=1.0.0
+# Task management and scheduling
+celery>=5.2
+redis>=4.0
 
-# Web Framework (for webhook endpoint)
-# flask>=3.0.0
-# gunicorn>=21.2.0
-
-# Data Validation
-# pydantic>=2.0.0
-
-# Environment Variables
-# python-dotenv>=1.0.0
-
-# Monitoring & Logging
-# prometheus-client>=0.19.0
-# sentry-sdk>=1.39.0
-
-# Task Queue (for async processing)
-# celery>=5.3.0
-# redis>=5.0.0
-
-# Database (for webhook deduplication)
-# psycopg2-binary>=2.9.9  # PostgreSQL
-# sqlalchemy>=2.0.0
-
-# Testing
+# Optional: Testing
 # pytest>=7.4.0
 # pytest-cov>=4.1.0
-# pytest-mock>=3.12.0
 
-# Code Quality
-# black>=23.12.0
-# flake8>=6.1.0
+# Optional: Code Quality
 # mypy>=1.7.0
+# black>=23.12.0
+
+# Optional: Production
+# gunicorn>=21.2.0
+# python-dotenv>=1.0.0
+# pydantic>=2.0.0

@@ -476,6 +476,15 @@ def demo_odoo_integration() -> None:
     batch_service.update_batch_status(lot_id, "ON_SEA")
 
 
+def sync_tasks() -> None:
+    """Sync tasks from external systems to Odoo CRM.
+    
+    Called by day_agent.py to synchronize task data.
+    """
+    print("Syncing tasks to Odoo CRM...")
+    # Implementation would sync tasks to CRM leads
+    pass
+
 
 if __name__ == "__main__":
     demo_odoo_integration()

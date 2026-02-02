@@ -285,6 +285,14 @@ def demo_shopify_integration() -> None:
     )
 
 
+def sync_orders() -> None:
+    """Sync orders from Odoo back to Shopify.
+    
+    Called by day_agent.py to synchronize order status and inventory.
+    """
+    print("Syncing orders from Odoo to Shopify...")
+    # Implementation would sync order status and inventory
+    pass
 
 
 if __name__ == "__main__":

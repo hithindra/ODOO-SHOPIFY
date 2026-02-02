@@ -36,3 +36,9 @@ build/
 
 # Local generated files
 SUGGESTED_FIXES.md
+# Kernel tracking and task files
+.kernel/
+.day_agent_tasks.json
+
+# Worktrees (VS Code artifacts)
+.worktrees/
